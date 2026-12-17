@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎯 Своя Игра (Jeopardy)</title>
+    <style>
+        :root {
+            --jeopardy-blue: #060CE9;
+            --jeopardy-dark: #000a3c;
+            --jeopardy-gold: #FFCC00;
+            --bg: #0a0a0a;
+            --text: #ffffff;
+            --green: #4caf50;
+            --red: #f44336;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* --- Top Controls --- */
+        .top-btn, .top-select {
+            position: fixed;
+            top: 10px;
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+            padding: 8px 15px;
+            border-radius: 4px;
+            font-size: 0.9em;
+            z-index: 500;
+            transition: background 0.2s;
+        }
+        .top-btn { cursor: pointer; }
+        .top-btn:hover, .top-select:hover { background: #555; }
+        #restart-btn { left: 10px; }
+        #timer-setting { left: 160px; cursor: pointer; padding: 8px; font-weight: bold; }
+        #admin-btn { right: 10px; }
+
+        /* --- Game Board --- */
+        #board-container {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 10px;
+            overflow: auto; /* Скроллинг, если категорий/вопросов много */
+        }
+        #board {
+            display: grid;
+            gap: 6px;
+            width: 100%;
+            max-width: 1600px;
+            min-height: 100%;
+            margin: auto 0; /* Безопасное центрирование: центрирует, если влезает, и не режет верх при скролле */
+        }
+        .cell {
+            background-color: var(--jeopardy-blue);
+            color: var(--jeopardy-gold);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: transform 0.1s, background-color 0.2s;
+            user-select: none;
+            padding: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.3);
+            word-break: break-word;
+        }
+        .cell:hover { background-color: #1a2ef0; transform: scale(1.02); }
+        .cell.header {
+            background-color: var(--jeopardy-dark);
+            cursor: default;
+            font-size: clamp(0.9rem, 1.3vw, 1.2em);
+            text-transform: uppercase;
+            border-bottom: 4px solid var(--jeopardy-gold);
+        }
+        .cell.header:hover { transform: none; }
+        .cell.value { font-size: clamp(1.3rem, 3.5vw, 3rem); }
+        .cell.answered {
+            background-color: #1a1a1a;
+            color: #1a1a1a;
+            cursor: default;
+            box-shadow: none;
+            text-shadow: none;
+        }
+        .cell.answered:hover { transform: none; background-color: #1a1a1a; }
+
+        /* --- Scoreboard --- */
+        #scoreboard {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            padding: 15px;
+            background-color: #111;
+            border-top: 2px solid #333;
+            flex-shrink: 0;
+        }
+        .player {
+            background: #222;
+            border: 2px solid #444;
+            border-radius: 8px;
+            padding: 10px 20px;
+            text-align: center;
+            min-width: 200px;
+            transition: border-color 0.3s, transform 0.2s;
+            cursor: pointer;
+        }
+        .player.active { border-color: var(--jeopardy-gold); box-shadow: 0 0 10px rgba(255, 204, 0, 0.3); transform: scale(1.05); }
+        .player-name { font-size: 1.1em; margin-bottom: 5px; color: #aaa; }
+        .player-score { font-size: 2em; font-weight: bold; color: var(--jeopardy-gold); }
+        .score-controls { display: flex; gap: 10px; justify-content: center; margin-top: 10px; }
+        .score-btn {
+            background: #444; color: white; border: none; padding: 5px 15px;
+            border-radius: 4px; cursor: pointer; font-size: 1.2em; font-weight: bold;
+        }
+        .score-btn:hover { background: #666; }
+        .score-btn.plus { color: var(--green); }
+        .score-btn.minus { color: var(--red); }
+
+        /* --- Modal --- */
+        #modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: var(--jeopardy-blue);
+            z-index: 1000;
+            flex-direction: column;
+            align-items: center;
+            padding: 12px 20px;
+            text-align: center;
+            box-shadow: inset 0 0 100px rgba(0,0,0,0.5);
+            overflow-y: auto;
+        }
+        #modal.open { display: flex; }
+        
+        #modal-timer {
+            font-size: clamp(2.2rem, 5vh, 3.2rem);
+            font-weight: bold;
+            color: var(--jeopardy-gold);
+            margin-bottom: 2px;
+            font-family: monospace;
+            text-shadow: 0 0 20px rgba(255, 204, 0, 0.5);
+            transition: color 0.3s;
+        }
+        #modal-timer.danger { color: var(--red); text-shadow: 0 0 20px rgba(244, 67, 54, 0.8); }
+
+        #modal-active-player {
+            font-size: 1rem;
+            color: #aaa;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        
+        #modal-content {
+            font-size: clamp(1.05rem, 2.3vw, 1.85rem);
+            font-weight: bold;
+            text-transform: uppercase;
+            text-shadow: 3px 3px 5px rgba(0,0,0,0.8);
+            max-width: 1200px;
+            line-height: 1.25;
+            margin-bottom: 12px;
+            white-space: pre-line;
+        }
+        
+        /* Медиа ВОПРОСА */
+        #modal-media {
+            margin-bottom: 12px;
+            max-width: 100%;
+            max-height: 38vh;
+        }
+        #modal-media video, #modal-media img {
+            max-width: 100%;
+            max-height: 38vh;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            object-fit: contain;
+        }
+        #modal-media audio { width: 100%; min-width: 400px; outline: none; }
+
+        /* Сетка для вариантов ответов */
+        #modal-options {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            width: 100%;
+            max-width: 820px;
+            margin-bottom: 12px;
+        }
+        .option-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 10px 15px;
+            font-size: 1.05rem;
+            text-align: left;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-weight: normal;
+            text-transform: none;
+        }
+        .option-btn:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: var(--jeopardy-gold);
+        }
+        .option-btn.correct { background: var(--green); border-color: var(--green); color: white; }
+        .option-btn.wrong { background: var(--red); border-color: var(--red); color: white; }
+        .option-btn:disabled { cursor: default; opacity: 0.8; }
+
+        /* === БЛОК ОТВЕТА (Текст + Медиа) === */
+        #answer-block {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            margin-bottom: 12px;
+        }
+        #answer-block.show { 
+            display: flex; 
+            animation: fadeIn 0.3s ease-in-out; 
+        }
+
+        #answer-text {
+            font-size: clamp(1.1rem, 2vw, 1.8rem);
+            color: var(--jeopardy-gold);
+            margin-bottom: 10px;
+            font-style: italic;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            white-space: pre-line;
+        }
+
+        #answer-media {
+            max-width: 100%;
+            max-height: 35vh;
+        }
+        #answer-media video, #answer-media img {
+            max-width: 100%;
+            max-height: 35vh;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            object-fit: contain;
+        }
+        #answer-media audio { width: 100%; min-width: 400px; outline: none; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .modal-btns { display: flex; gap: 10px; margin-top: 8px; margin-bottom: 10px; flex-wrap: wrap; justify-content: center; }
+        .modal-btn {
+            background: var(--jeopardy-gold);
+            color: #000;
+            border: none;
+            padding: 10px 22px;
+            font-size: 0.95em;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            text-transform: uppercase;
+            transition: transform 0.1s, opacity 0.2s;
+        }
+        .modal-btn:hover { transform: scale(1.05); }
+        .modal-btn:active { transform: scale(0.95); }
+        
+        .modal-btn.correct { background: var(--green); color: #fff; }
+        .modal-btn.wrong { background: var(--red); color: #fff; }
+        .modal-btn.secondary { background: #444; color: white; }
+        .modal-btn.warning { background: #FF9800; color: #fff; }
+        
+        .modal-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+        /* --- Editor --- */
+        #editor-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #1e1e1e;
+            z-index: 2000;
+            padding: 20px;
+            overflow-y: auto;
+            flex-direction: column;
+        }
+        #editor-modal.open { display: flex; }
+        .editor-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+        .editor-header h2 { color: var(--jeopardy-gold); }
+        
+        .editor-settings { 
+            background: #2a2a2a; 
+            padding: 15px; 
+            border-radius: 8px; 
+            margin-bottom: 20px; 
+            border: 1px solid #444; 
+            display: flex; 
+            align-items: center; 
+            gap: 15px; 
+        }
+        
+        .cat-block { background: #2a2a2a; padding: 15px; margin-bottom: 15px; border-radius: 8px; border: 1px solid #444; }
+        .cat-header { display: flex; justify-content: space-between; margin-bottom: 10px; }
+        .cat-header input { font-size: 1.2em; font-weight: bold; background: #111; color: #fff; border: 1px solid #555; padding: 5px; width: 70%; }
+        
+        .q-block { border-bottom: 1px solid #444; padding-bottom: 15px; margin-bottom: 15px; }
+        .q-block:last-child { border-bottom: none; padding-bottom: 0; margin-bottom: 0; }
+        
+        .q-row-main { display: grid; grid-template-columns: 80px 1fr 130px 1fr; gap: 10px; margin-bottom: 10px; }
+        .q-row-sub { display: grid; grid-template-columns: 150px 1fr; gap: 10px; margin-bottom: 10px; }
+        
+        .q-input { width: 100%; padding: 8px; background: #111; color: #fff; border: 1px solid #555; border-radius: 4px; }
+        textarea.q-input { resize: vertical; min-height: 60px; }
+        
+        .q-options-container { padding-left: 90px; margin-top: 10px; display: none; }
+        .q-options-container.active { display: block; }
+        
+        .opt-item { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+        .opt-item input[type="radio"] { cursor: pointer; width: 18px; height: 18px; accent-color: var(--green); }
+        
+        .editor-btn { background: var(--jeopardy-gold); color: #000; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        .editor-btn.danger { background: var(--red); color: #fff; }
+        .editor-btn.add { background: var(--green); color: #fff; }
+        .editor-btn.small { padding: 4px 8px; font-size: 0.8em; }
+        .editor-btn.blue { background: #2196F3; color: #fff; }
+    </style>
+</head>
+<body>
+
+    <button id="restart-btn" class="top-btn" onclick="restartGame()">🔄 Начать заново</button>
+    
+    <select id="timer-setting" class="top-select" onchange="syncTimers(this.value)">
+        <option value="15">⏱️ 15 сек</option>
+        <option value="20">⏱️ 20 сек</option>
+        <option value="30" selected>⏱️ 30 сек</option>
+        <option value="45">⏱️ 45 сек</option>
+        <option value="60">⏱️ 1 мин</option>
+        <option value="90">⏱️ 1.5 мин</option>
+        <option value="120">⏱️ 2 мин</option>
+    </select>
+
+    <button id="admin-btn" class="top-btn" onclick="openEditor()">⚙️ Редактор</button>
+
+    <!-- Board -->
+    <div id="board-container">
+        <div id="board"></div>
+    </div>
+
+    <!-- Scoreboard -->
+    <div id="scoreboard">
+        <div class="player" id="player-0" onclick="setActivePlayer(0)">
+            <div class="player-name" id="name-0">Игрок 1</div>
+            <div class="player-score" id="score-0">0</div>
+            <div class="score-controls">
+                <button class="score-btn plus" onclick="adjustScore(0, 100, event)">+</button>
+                <button class="score-btn minus" onclick="adjustScore(0, -100, event)">−</button>
+            </div>
+        </div>
+        <div class="player" id="player-1" onclick="setActivePlayer(1)">
+            <div class="player-name" id="name-1">Игрок 2</div>
+            <div class="player-score" id="score-1">0</div>
+            <div class="score-controls">
+                <button class="score-btn plus" onclick="adjustScore(1, 100, event)">+</button>
+                <button class="score-btn minus" onclick="adjustScore(1, -100, event)">−</button>
+            </div>
+        </div>
+        <div class="player" id="player-2" onclick="setActivePlayer(2)">
+            <div class="player-name" id="name-2">Игрок 3</div>
+            <div class="player-score" id="score-2">0</div>
+            <div class="score-controls">
+                <button class="score-btn plus" onclick="adjustScore(2, 100, event)">+</button>
+                <button class="score-btn minus" onclick="adjustScore(2, -100, event)">−</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Question Modal -->
+    <div id="modal">
+        <div id="modal-timer">30</div>
+        <div id="modal-active-player">Отвечает: Игрок 1</div>
+        <div id="modal-content"></div>
+        
+        <div id="modal-media"></div>
+        <div id="modal-options"></div>
+        
+        <div id="answer-block">
+            <div id="answer-text"></div>
+            <div id="answer-media"></div>
+        </div>
+        
+        <div class="modal-btns">
+            <button class="modal-btn" id="btn-show-answer" onclick="toggleAnswer()">Показать ответ</button>
+            <button class="modal-btn warning" id="btn-show-question" onclick="toggleQuestionMedia()" style="display: none;">↩️ Вернуть вопрос</button>
+            <button class="modal-btn correct" id="btn-award-correct" onclick="handleAward(true)">✅ Верно (+0)</button>
+            <button class="modal-btn wrong" id="btn-award-wrong" onclick="handleAward(false)">❌ Неверно (-0)</button>
+            <button class="modal-btn secondary" onclick="closeModal()">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- Editor Modal -->
+    <div id="editor-modal">
+        <div class="editor-header">
+            <h2>⚙️ Редактор игры</h2>
+            <div>
+                <button class="editor-btn add" onclick="addCategory()">+ Категория</button>
+                <button class="editor-btn blue" onclick="downloadStandaloneHTML()" title="Скачать index.html со вшитыми вопросами">📦 Скачать готовый index.html</button>
+                <button class="editor-btn" onclick="saveGameData()">💾 Сохранить</button>
+                <button class="editor-btn danger" onclick="resetGameData()">Сбросить</button>
+                <button class="editor-btn" onclick="closeEditor()">Закрыть</button>
+            </div>
+        </div>
+        
+        <div class="editor-settings">
+            <label for="editor-timer-setting" style="color: var(--jeopardy-gold); font-weight: bold; font-size: 1.1em;">⏱️ Время на вопрос (таймер):</label>
+            <select id="editor-timer-setting" class="q-input" style="width: 200px; font-weight: bold;" onchange="syncTimers(this.value)">
+                <option value="15">15 секунд</option>
+                <option value="20">20 секунд</option>
+                <option value="30">30 секунд</option>
+                <option value="45">45 секунд</option>
+                <option value="60">1 минута</option>
+                <option value="90">1.5 минуты</option>
+                <option value="120">2 минуты</option>
+            </select>
+        </div>
+
+        <div id="editor-content"></div>
+    </div>
+
+    <script>
+        const defaultGameData = {
+            timer: 30,
+            categories: [
+                {
+                    name: "Кино 80-х",
+                    questions: [
+                        { 
+                            type: "classic", value: 100, 
+                            clue: "Этот фильм с Арнольдом Шварценеггером вышел в 1984 году и породил культовую фразу 'I'll be back'.", 
+                            answer: "Терминатор", options: [], correctIndex: 0,
+                            mediaType: "image", mediaUrl: "https://upload.wikimedia.org/wikipedia/en/thumb/a/a6/Terminator1984movieposter.jpg/220px-Terminator1984movieposter.jpg",
+                            answerMediaType: "none", answerMediaUrl: ""
+                        }
+                    ]
+                }
+            ]
+        };
+
+        let gameData = null;
+        let currentQuestion = null;
+        let currentCell = null;
+        let activePlayer = 0;
+        let scores = [0, 0, 0];
+        
+        let timerInterval = null;
+        let TIME_LIMIT = 30;
+        let timeLeft = TIME_LIMIT;
+
+        function sortAllQuestions() {
+            if (!gameData || !gameData.categories) return;
+            gameData.categories.forEach(cat => {
+                if (Array.isArray(cat.questions)) {
+                    cat.questions.sort((a, b) => (parseInt(a.value) || 0) - (parseInt(b.value) || 0));
+                }
+            });
+        }
+
+        function syncTimers(val) {
+            TIME_LIMIT = parseInt(val);
+            if (gameData) {
+                gameData.timer = TIME_LIMIT;
+                localStorage.setItem('jeopardy_data_v6', JSON.stringify(gameData));
+            }
+            
+            const topSel = document.getElementById('timer-setting');
+            const edSel = document.getElementById('editor-timer-setting');
+            if (topSel && topSel.value != val) topSel.value = val;
+            if (edSel && edSel.value != val) edSel.value = val;
+        }
+
+        function loadData() {
+            const saved = localStorage.getItem('jeopardy_data_v6') || 
+                          localStorage.getItem('jeopardy_data_v5') || 
+                          localStorage.getItem('jeopardy_data_v4') || 
+                          localStorage.getItem('jeopardy_data_v3') ||
+                          localStorage.getItem('jeopardy_data');
+
+            if (saved) {
+                try { 
+                    gameData = JSON.parse(saved); 
+                    localStorage.setItem('jeopardy_data_v6', saved);
+                } catch (e) { 
+                    gameData = JSON.parse(JSON.stringify(defaultGameData)); 
+                }
+            } else {
+                gameData = JSON.parse(JSON.stringify(defaultGameData));
+            }
+
+            TIME_LIMIT = gameData.timer || 30;
+            
+            const topSel = document.getElementById('timer-setting');
+            const edSel = document.getElementById('editor-timer-setting');
+            if (topSel) topSel.value = TIME_LIMIT;
+            if (edSel) edSel.value = TIME_LIMIT;
+        }
+
+        function initGame() {
+            sortAllQuestions();
+
+            const board = document.getElementById('board');
+            board.innerHTML = '';
+            
+            const numCategories = gameData.categories.length;
+            if (numCategories === 0) return;
+            
+            let numQuestions = 0;
+            gameData.categories.forEach(cat => {
+                if (cat.questions.length > numQuestions) numQuestions = cat.questions.length;
+            });
+            
+            // Адаптивная сетка: строки не сжимаются меньше 68px, при нехватке — скролл
+            board.style.gridTemplateRows = `repeat(${numQuestions + 1}, minmax(68px, 1fr))`;
+
+            if (numCategories <= 2) {
+                // Для 1–2 категорий не растягиваем на всю ширину, центрируем колонки
+                board.style.width = 'auto';
+                board.style.minWidth = `${Math.min(1600, numCategories * 280)}px`;
+                board.style.gridTemplateColumns = `repeat(${numCategories}, minmax(240px, 420px))`;
+                board.style.justifyContent = 'center';
+            } else {
+                board.style.width = '100%';
+                board.style.minWidth = '';
+                board.style.gridTemplateColumns = `repeat(${numCategories}, minmax(140px, 1fr))`;
+                board.style.justifyContent = '';
+            }
+
+            gameData.categories.forEach(cat => {
+                const cell = document.createElement('div');
+                cell.className = 'cell header';
+                cell.textContent = cat.name;
+                board.appendChild(cell);
+            });
+
+            for (let i = 0; i < numQuestions; i++) {
+                gameData.categories.forEach((cat, catIndex) => {
+                    const cell = document.createElement('div');
+                    const q = cat.questions[i];
+                    if (q) {
+                        cell.className = 'cell value';
+                        cell.textContent = q.value;
+                        cell.onclick = () => openQuestion(catIndex, i, cell);
+                    } else {
+                        cell.className = 'cell answered';
+                    }
+                    board.appendChild(cell);
+                });
+            }
+            updateScoreboard();
+        }
+
+        function openQuestion(catIndex, qIndex, cellElement) {
+            if (cellElement.classList.contains('answered')) return;
+            
+            currentQuestion = gameData.categories[catIndex].questions[qIndex];
+            currentCell = cellElement;
+            
+            document.getElementById('btn-award-correct').textContent = `✅ Верно (+${currentQuestion.value})`;
+            document.getElementById('btn-award-wrong').textContent = `❌ Неверно (-${currentQuestion.value})`;
+            document.getElementById('btn-award-correct').disabled = false;
+            document.getElementById('btn-award-wrong').disabled = false;
+
+            document.getElementById('modal-active-player').textContent = `Отвечает: ${document.getElementById('name-' + activePlayer).textContent}`;
+            document.getElementById('modal-content').textContent = currentQuestion.clue;
+            
+            document.getElementById('answer-text').textContent = currentQuestion.answer || '';
+            document.getElementById('answer-block').classList.remove('show');
+            document.getElementById('answer-media').innerHTML = '';
+            
+            const mediaContainer = document.getElementById('modal-media');
+            mediaContainer.innerHTML = '';
+            mediaContainer.style.display = 'block';
+            
+            document.getElementById('btn-show-question').style.display = 'none';
+
+            if (currentQuestion.mediaType === 'audio' && currentQuestion.mediaUrl) {
+                mediaContainer.innerHTML = `<audio controls autoplay src="${currentQuestion.mediaUrl}"></audio>`;
+            } else if (currentQuestion.mediaType === 'video' && currentQuestion.mediaUrl) {
+                mediaContainer.innerHTML = `<video controls autoplay src="${currentQuestion.mediaUrl}"></video>`;
+            } else if (currentQuestion.mediaType === 'image' && currentQuestion.mediaUrl) {
+                mediaContainer.innerHTML = `<img src="${currentQuestion.mediaUrl}" alt="Медиа">`;
+            }
+
+            const optionsContainer = document.getElementById('modal-options');
+            optionsContainer.innerHTML = '';
+            
+            const btnShowAnswer = document.getElementById('btn-show-answer');
+            const btnAwardCorrect = document.getElementById('btn-award-correct');
+            const btnAwardWrong = document.getElementById('btn-award-wrong');
+
+            if (currentQuestion.type === 'choice') {
+                btnShowAnswer.style.display = 'none';
+                btnAwardCorrect.style.display = 'none';
+                btnAwardWrong.style.display = 'none';
+                
+                currentQuestion.options.forEach((opt, idx) => {
+                    const btn = document.createElement('button');
+                    btn.className = 'option-btn';
+                    btn.textContent = `${String.fromCharCode(65 + idx)}. ${opt}`;
+                    btn.onclick = () => handleOptionClick(idx);
+                    optionsContainer.appendChild(btn);
+                });
+            } else {
+                btnShowAnswer.style.display = 'block';
+                btnAwardCorrect.style.display = 'block';
+                btnAwardWrong.style.display = 'block';
+                btnShowAnswer.textContent = 'Показать ответ';
+            }
+
+            startTimer();
+            document.getElementById('modal').classList.add('open');
+        }
+
+        function pauseQuestionMedia() {
+            const qMedia = document.getElementById('modal-media');
+            const vid = qMedia.querySelector('video');
+            if (vid) vid.pause();
+            const aud = qMedia.querySelector('audio');
+            if (aud) aud.pause();
+        }
+
+        function revealAnswer() {
+            document.getElementById('answer-block').classList.add('show');
+            
+            const qMedia = document.getElementById('modal-media');
+            if (qMedia.innerHTML.trim() !== '') {
+                pauseQuestionMedia();
+                qMedia.style.display = 'none';
+                document.getElementById('btn-show-question').style.display = 'inline-block';
+            }
+
+            const ansMedia = document.getElementById('answer-media');
+            ansMedia.innerHTML = '';
+            if (currentQuestion.answerMediaType && currentQuestion.answerMediaType !== 'none' && currentQuestion.answerMediaUrl) {
+                if (currentQuestion.answerMediaType === 'audio') {
+                    ansMedia.innerHTML = `<audio controls autoplay src="${currentQuestion.answerMediaUrl}"></audio>`;
+                } else if (currentQuestion.answerMediaType === 'video') {
+                    ansMedia.innerHTML = `<video controls autoplay src="${currentQuestion.answerMediaUrl}"></video>`;
+                } else if (currentQuestion.answerMediaType === 'image') {
+                    ansMedia.innerHTML = `<img src="${currentQuestion.answerMediaUrl}" alt="Медиа ответа">`;
+                }
+            }
+        }
+
+        function hideAnswer() {
+            document.getElementById('answer-block').classList.remove('show');
+            const ansMedia = document.getElementById('answer-media');
+            const vid = ansMedia.querySelector('video');
+            if (vid) vid.pause();
+            const aud = ansMedia.querySelector('audio');
+            if (aud) aud.pause();
+            ansMedia.innerHTML = ''; 
+        }
+
+        function toggleQuestionMedia() {
+            hideAnswer();
+            const qMedia = document.getElementById('modal-media');
+            qMedia.style.display = 'block';
+            
+            const vid = qMedia.querySelector('video');
+            if (vid) vid.play();
+            const aud = qMedia.querySelector('audio');
+            if (aud) aud.play();
+
+            document.getElementById('btn-show-question').style.display = 'none';
+            document.getElementById('btn-show-answer').textContent = 'Показать ответ';
+        }
+
+        function handleOptionClick(selectedIndex) {
+            const btns = document.querySelectorAll('.option-btn');
+            btns.forEach(b => b.disabled = true);
+            
+            const isCorrect = selectedIndex === currentQuestion.correctIndex;
+            
+            if (isCorrect) {
+                btns[selectedIndex].classList.add('correct');
+                scores[activePlayer] += currentQuestion.value;
+            } else {
+                btns[selectedIndex].classList.add('wrong');
+                btns[currentQuestion.correctIndex].classList.add('correct');
+                scores[activePlayer] -= currentQuestion.value;
+            }
+            
+            updateScoreboard();
+            stopTimer();
+            revealAnswer();
+        }
+
+        function toggleAnswer() {
+            const block = document.getElementById('answer-block');
+            const btn = document.getElementById('btn-show-answer');
+            if (block.classList.contains('show')) {
+                toggleQuestionMedia();
+            } else {
+                revealAnswer();
+                btn.textContent = 'Скрыть ответ';
+                stopTimer();
+            }
+        }
+
+        function closeModal() {
+            stopTimer();
+            document.getElementById('modal').classList.remove('open');
+            
+            pauseQuestionMedia();
+            hideAnswer();
+            document.getElementById('modal-media').innerHTML = '';
+            
+            if (currentCell) {
+                currentCell.classList.add('answered');
+                currentCell.onclick = null;
+                currentCell = null;
+            }
+        }
+
+        function startTimer() {
+            stopTimer();
+            timeLeft = TIME_LIMIT;
+            const timerEl = document.getElementById('modal-timer');
+            timerEl.textContent = timeLeft;
+            timerEl.classList.remove('danger');
+
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                timerEl.textContent = timeLeft;
+                if (timeLeft <= Math.max(5, Math.floor(TIME_LIMIT * 0.15))) {
+                    timerEl.classList.add('danger');
+                }
+                if (timeLeft <= 0) stopTimer();
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        }
+
+        function handleAward(isCorrect) {
+            if (!currentQuestion) return;
+            const val = currentQuestion.value;
+            if (isCorrect) scores[activePlayer] += val;
+            else scores[activePlayer] -= val;
+            
+            updateScoreboard();
+            document.getElementById('btn-award-correct').disabled = true;
+            document.getElementById('btn-award-wrong').disabled = true;
+            
+            if (!document.getElementById('answer-block').classList.contains('show')) {
+                revealAnswer();
+                document.getElementById('btn-show-answer').textContent = 'Скрыть ответ';
+            }
+        }
+
+        function setActivePlayer(index) {
+            activePlayer = index;
+            document.querySelectorAll('.player').forEach((el, i) => {
+                el.classList.toggle('active', i === index);
+            });
+        }
+
+        function adjustScore(playerIndex, amount, event) {
+            event.stopPropagation();
+            scores[playerIndex] += amount;
+            updateScoreboard();
+        }
+
+        function updateScoreboard() {
+            for (let i = 0; i < 3; i++) {
+                document.getElementById(`score-${i}`).textContent = scores[i];
+            }
+        }
+
+        function restartGame() {
+            if (confirm("Начать игру заново? Все набранные очки и открытые вопросы сбросятся.")) {
+                scores = [0, 0, 0];
+                updateScoreboard();
+                initGame();
+                stopTimer();
+                document.getElementById('modal').classList.remove('open');
+                pauseQuestionMedia();
+                hideAnswer();
+                setActivePlayer(0);
+            }
+        }
+
+        // ==========================================
+        // РЕДАКТОР
+        // ==========================================
+        function openEditor() {
+            sortAllQuestions();
+            renderEditor();
+            document.getElementById('editor-modal').classList.add('open');
+        }
+
+        function closeEditor() {
+            document.getElementById('editor-modal').classList.remove('open');
+            initGame();
+        }
+
+        function downloadStandaloneHTML() {
+            document.getElementById('editor-modal').classList.remove('open');
+            
+            sortAllQuestions();
+            let htmlContent = document.documentElement.outerHTML;
+            
+            gameData.timer = TIME_LIMIT;
+            const dataString = JSON.stringify(gameData, null, 2);
+            
+            htmlContent = htmlContent.replace(
+                /const defaultGameData = \{[\s\S]*?\};/,
+                `const defaultGameData = ${dataString};`
+            );
+
+            const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'index.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            document.getElementById('editor-modal').classList.add('open');
+        }
+
+        function renderEditor() {
+            const container = document.getElementById('editor-content');
+            container.innerHTML = '';
+
+            gameData.categories.forEach((cat, catIndex) => {
+                const block = document.createElement('div');
+                block.className = 'cat-block';
+                
+                let qHtml = '';
+                cat.questions.forEach((q, qIndex) => {
+                    const isChoice = q.type === 'choice';
+                    const ansMediaType = q.answerMediaType || 'none';
+                    const ansMediaUrl = q.answerMediaUrl || '';
+                    
+                    let optsHtml = '';
+                    for (let i = 0; i < 4; i++) {
+                        const optVal = (q.options && q.options[i]) ? q.options[i] : '';
+                        const isChecked = (q.correctIndex === i) ? 'checked' : '';
+                        optsHtml += `
+                            <div class="opt-item">
+                                <input type="radio" name="correct_${catIndex}_${qIndex}" ${isChecked} onchange="updateQ(${catIndex}, ${qIndex}, 'correctIndex', ${i})">
+                                <input type="text" class="q-input" value="${optVal}" placeholder="Вариант ${String.fromCharCode(65 + i)}" onchange="updateOpt(${catIndex}, ${qIndex}, ${i}, this.value)">
+                            </div>
+                        `;
+                    }
+
+                    qHtml += `
+                        <div class="q-block">
+                            <div class="q-row-main">
+                                <input type="number" class="q-input" value="${q.value}" placeholder="Очки" onchange="updateQ(${catIndex}, ${qIndex}, 'value', this.value)">
+                                <textarea class="q-input" placeholder="Текст вопроса" onchange="updateQ(${catIndex}, ${qIndex}, 'clue', this.value)">${q.clue}</textarea>
+                                <select class="q-input" onchange="updateQ(${catIndex}, ${qIndex}, 'type', this.value)">
+                                    <option value="classic" ${!isChoice ? 'selected' : ''}>Классический</option>
+                                    <option value="choice" ${isChoice ? 'selected' : ''}>С вариантами</option>
+                                </select>
+                                <select class="q-input" onchange="updateQ(${catIndex}, ${qIndex}, 'mediaType', this.value)">
+                                    <option value="none" ${q.mediaType === 'none' ? 'selected' : ''}>Без медиа</option>
+                                    <option value="image" ${q.mediaType === 'image' ? 'selected' : ''}>Картинка</option>
+                                    <option value="audio" ${q.mediaType === 'audio' ? 'selected' : ''}>Аудио</option>
+                                    <option value="video" ${q.mediaType === 'video' ? 'selected' : ''}>Видео</option>
+                                </select>
+                            </div>
+                            <div class="q-row-main" style="grid-template-columns: 80px 1fr;">
+                                <span style="font-size:0.8em; color:#aaa; align-self:center;">Ссылка (Вопрос):</span>
+                                <input type="text" class="q-input" value="${q.mediaUrl || ''}" placeholder="media/file.mp3" onchange="updateQ(${catIndex}, ${qIndex}, 'mediaUrl', this.value)">
+                            </div>
+                            
+                            <div class="q-row-sub" style="margin-top:15px; border-top:1px dashed #444; padding-top:15px;">
+                                <span style="font-size:0.9em; color:var(--jeopardy-gold); font-weight:bold; align-self:center;">Текст ответа:</span>
+                                <input type="text" class="q-input" value="${q.answer}" placeholder="Правильный ответ (показывается вместе с медиа)" onchange="updateQ(${catIndex}, ${qIndex}, 'answer', this.value)">
+                            </div>
+                            
+                            <div class="q-row-main" style="grid-template-columns: 150px 130px 1fr; margin-top: 5px;">
+                                <span style="font-size:0.8em; color:#aaa; align-self:center;">Медиа ответа:</span>
+                                <select class="q-input" onchange="updateQ(${catIndex}, ${qIndex}, 'answerMediaType', this.value)">
+                                    <option value="none" ${ansMediaType === 'none' ? 'selected' : ''}>Нет</option>
+                                    <option value="image" ${ansMediaType === 'image' ? 'selected' : ''}>Картинка</option>
+                                    <option value="audio" ${ansMediaType === 'audio' ? 'selected' : ''}>Аудио</option>
+                                    <option value="video" ${ansMediaType === 'video' ? 'selected' : ''}>Видео</option>
+                                </select>
+                                <input type="text" class="q-input" value="${ansMediaUrl}" placeholder="media/answer.jpg" onchange="updateQ(${catIndex}, ${qIndex}, 'answerMediaUrl', this.value)">
+                            </div>
+
+                            <div class="q-options-container ${isChoice ? 'active' : ''}">
+                                <div style="margin-bottom:5px; color:var(--jeopardy-gold); font-size:0.9em;">
+                                    Варианты (отметьте правильный):
+                                </div>
+                                ${optsHtml}
+                            </div>
+                            
+                            <div style="text-align:right; margin-top:10px;">
+                                <button class="editor-btn danger small" onclick="removeQuestion(${catIndex}, ${qIndex})">Удалить вопрос</button>
+                            </div>
+                        </div>
+                    `;
+                });
+
+                block.innerHTML = `
+                    <div class="cat-header">
+                        <input type="text" value="${cat.name}" placeholder="Название категории" onchange="updateCat(${catIndex}, this.value)">
+                        <div>
+                            <button class="editor-btn add" onclick="addQuestion(${catIndex})">+ Вопрос</button>
+                            <button class="editor-btn danger" onclick="removeCategory(${catIndex})">Удалить категорию</button>
+                        </div>
+                    </div>
+                    ${qHtml}
+                `;
+                container.appendChild(block);
+            });
+        }
+
+        function updateCat(catIndex, value) {
+            gameData.categories[catIndex].name = value;
+        }
+
+        function updateQ(catIndex, qIndex, field, value) {
+            if (field === 'value') value = parseInt(value) || 0;
+            gameData.categories[catIndex].questions[qIndex][field] = value;
+            if (field === 'type') renderEditor();
+        }
+
+        function updateOpt(catIndex, qIndex, optIndex, value) {
+            let q = gameData.categories[catIndex].questions[qIndex];
+            if (!q.options) q.options = ["", "", "", ""];
+            q.options[optIndex] = value;
+        }
+
+        function addCategory() {
+            gameData.categories.push({ name: "Новая категория", questions: [] });
+            renderEditor();
+        }
+
+        function removeCategory(catIndex) {
+            if (confirm("Удалить категорию целиком?")) {
+                gameData.categories.splice(catIndex, 1);
+                renderEditor();
+            }
+        }
+
+        function addQuestion(catIndex) {
+            const cat = gameData.categories[catIndex];
+            // Автоинкремент номинала: берём максимальный и прибавляем 100 (или 100, если пусто)
+            let nextVal = 100;
+            if (cat.questions.length > 0) {
+                const maxVal = Math.max(...cat.questions.map(q => parseInt(q.value) || 0));
+                nextVal = maxVal > 0 ? maxVal + 100 : (cat.questions.length + 1) * 100;
+            }
+            cat.questions.push({
+                type: "classic", 
+                value: nextVal, 
+                clue: "", 
+                answer: "", 
+                options: ["", "", "", ""], 
+                correctIndex: 0, 
+                mediaType: "none", 
+                mediaUrl: "",
+                answerMediaType: "none",
+                answerMediaUrl: ""
+            });
+            renderEditor();
+        }
+
+        function removeQuestion(catIndex, qIndex) {
+            gameData.categories[catIndex].questions.splice(qIndex, 1);
+            renderEditor();
+        }
+
+        function saveGameData() {
+            sortAllQuestions();
+            gameData.timer = TIME_LIMIT;
+            localStorage.setItem('jeopardy_data_v6', JSON.stringify(gameData));
+            alert("✅ Игра сохранена в браузере!");
+            closeEditor();
+        }
+
+        function resetGameData() {
+            if (confirm("Сбросить всё к стандартным настройкам?")) {
+                localStorage.removeItem('jeopardy_data_v6');
+                gameData = JSON.parse(JSON.stringify(defaultGameData));
+                TIME_LIMIT = gameData.timer || 30;
+                
+                const topSel = document.getElementById('timer-setting');
+                const edSel = document.getElementById('editor-timer-setting');
+                if (topSel) topSel.value = TIME_LIMIT;
+                if (edSel) edSel.value = TIME_LIMIT;
+                
+                renderEditor();
+                initGame();
+            }
+        }
+
+        loadData();
+        initGame();
+        setActivePlayer(0);
+    </script>
+</body>
+</html>
